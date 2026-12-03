@@ -12,7 +12,7 @@
 #   - 변수 PREVIEW_NOINDEX: 없거나 "1" 이면 모든 쪽에 '색인 금지'(검토용 임시 주소 기간). 실제 주소로 전환하는 날 "0" 으로 둔다.
 #
 # 안전:
-#   - 이 작업 흐름은 push(main) · 손 실행에만 돈다. 남의 끌어오기 요청(pull_request)에는 돌지 않으므로 비밀값이 새지 않는다.
+#   - main 변경과 손 실행 때는 게시하고, 야간 예약 때는 검사한다.
 #   - 기본 권한을 모두 끄고(permissions: {}) 작업마다 필요한 것만 준다. 원본 읽기는 앱의 읽기 전용 토큰으로만 한다.
 #   - 액션은 태그 대신 커밋 SHA 전체 길이로 고정한다. SHA 는 2026-12-02 에
 #     `git ls-remote --tags https://github.com/actions/<이름>` 으로 각 액션의 최신 안정 태그에서 확인했다.
@@ -24,19 +24,21 @@ on:
     branches: [main]
     paths: [source-ref.txt, .github/workflows/deploy.yml]
   workflow_dispatch:
+  schedule:
+    - cron: "17 18 * * *" # 한국 시간 새벽 3시 17분, 현재 게시 버전 전체 점검
 
 permissions: {}
 
 # 게시는 한 번에 하나만. 진행 중인 게시는 끝까지 두고, 기다리는 실행은 가장 최근 것 하나만 남는다.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'schedule' && 'nightly-site-check' || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
     name: 빌드
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.event_name == 'schedule' && 120 || 20 }}
     permissions:
       contents: read
     steps:
@@ -101,7 +103,26 @@ jobs:
         env:
           OUT_SIZE_LIMIT_MB: "800"
 
+      - name: 한영 내부 링크와 검색 정보 검사
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-links.mjs
+          node scripts/preview-static.mjs 4319 > "$RUNNER_TEMP/hy3d-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:4319/sitemap.xml > /dev/null
+          node scripts/verify-seo.mjs http://127.0.0.1:4319
+
+      - name: 화면 크기별 사진 선명도 검사
+        working-directory: source
+        env:
+          CHECK_SCOPE: ${{ github.event_name == 'schedule' && '--all' || '--published-posts' }}
+        run: node scripts/check-image-floor.mjs "$CHECK_SCOPE"
+
       - name: 게시본 올리기
+        if: github.event_name != 'schedule'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: source/out
@@ -113,6 +134,7 @@ jobs:
   deploy:
     name: 게시
     needs: build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

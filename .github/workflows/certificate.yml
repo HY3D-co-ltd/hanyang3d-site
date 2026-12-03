@@ -1,0 +1,27 @@
+name: 홈페이지 인증서 주간 확인
+
+on:
+  schedule:
+    - cron: "23 23 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  certificate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [hanyang3d.kr, www.hanyang3d.kr, hanyang3d-preview.hy3d.kr, hanyang3d-admin-preview.hy3d.kr]
+    steps:
+      - name: 주소와 발급 기관 검증 후 잔여 10일 확인
+        env:
+          SITE_HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          certificate="$RUNNER_TEMP/peer.pem"
+          timeout 20 openssl s_client -connect "$SITE_HOST:443" -servername "$SITE_HOST" \
+            -verify_hostname "$SITE_HOST" -verify_return_error </dev/null > "$certificate"
+          openssl x509 -in "$certificate" -noout -subject -enddate -checkend 864000
