@@ -1,0 +1,127 @@
+# GitHub Pages 게시 — 비공개 원본(HY3D-co-ltd/hanyang3d-source)을 받아 빌드한 뒤 이 저장소의 Pages 로 게시한다.
+#
+# 구조(2026-12-03 회원님 결정 '가'):
+#   - 원본(코드 · 글 · 사진)은 비공개 저장소 hanyang3d-source 에서 관리한다. 이 공개 저장소에는 게시 장치만 둔다.
+#   - 원본 main 에 올라오면 그쪽 작업 흐름(publish-signal.yml)이 이 저장소의 source-ref.txt 를 고쳐 올린다 → 이 작업 흐름이 돈다.
+#   - 손으로 다시 게시할 때: Actions → 이 작업 흐름 → Run workflow (source-ref.txt 의 기록을 게시).
+#
+# 비밀값 · 변수(저장소 설정 → Secrets and variables → Actions):
+#   - 변수 APP_CLIENT_ID · 비밀값 APP_PRIVATE_KEY: 조직 전용 GitHub 앱 'HY3D hanyang3d publisher'의 Client ID · 비밀 열쇠(.pem).
+#     앱은 이 저장소와 hanyang3d-source 두 곳에만 설치돼 있고, 여기서는 원본 '코드 읽기' 토큰(1시간, 작업 끝나면 폐기)만 받는다.
+#     조직 정책상 배포 열쇠(Deploy keys)가 꺼져 있어 앱을 쓴다(2026-12-03 회원님 결정 '나').
+#   - 변수 PREVIEW_NOINDEX: 없거나 "1" 이면 모든 쪽에 '색인 금지'(검토용 임시 주소 기간). 실제 주소로 전환하는 날 "0" 으로 둔다.
+#
+# 안전:
+#   - 이 작업 흐름은 push(main) · 손 실행에만 돈다. 남의 끌어오기 요청(pull_request)에는 돌지 않으므로 비밀값이 새지 않는다.
+#   - 기본 권한을 모두 끄고(permissions: {}) 작업마다 필요한 것만 준다. 원본 읽기는 앱의 읽기 전용 토큰으로만 한다.
+#   - 액션은 태그 대신 커밋 SHA 전체 길이로 고정한다. SHA 는 2026-12-02 에
+#     `git ls-remote --tags https://github.com/actions/<이름>` 으로 각 액션의 최신 안정 태그에서 확인했다.
+#   - 이 저장소는 공개라 실행 기록(로그)도 공개된다. 빌드 출력에는 쪽 주소만 나오고 비밀값은 가려진다.
+name: GitHub Pages 게시
+
+on:
+  push:
+    branches: [main]
+    paths: [source-ref.txt, .github/workflows/deploy.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+# 게시는 한 번에 하나만. 진행 중인 게시는 끝까지 두고, 기다리는 실행은 가장 최근 것 하나만 남는다.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 빌드
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: 게시 장치 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: shell
+
+      - name: 게시할 원본 기록 번호 읽기
+        id: ref
+        run: |
+          set -euo pipefail
+          sha="$(tr -d '[:space:]' < shell/source-ref.txt)"
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "source-ref.txt 에 40자리 기록 번호가 없습니다: '$sha'" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: 앱 토큰 받기(비공개 원본 코드 읽기만)
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: HY3D-co-ltd
+          repositories: hanyang3d-source
+          permission-contents: read
+
+      - name: 원본 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: HY3D-co-ltd/hanyang3d-source
+          ref: ${{ steps.ref.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: source
+
+      - name: Node 22 준비
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: 의존성 설치(잠금 파일 그대로)
+        working-directory: source
+        run: npm ci
+
+      - name: 빌드(정적 내보내기 + 한국어 쪽 최상위 옮기기 + .nojekyll)
+        working-directory: source
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          # 변수가 없으면 '색인 금지'(안전한 쪽). 실제 주소 전환 날 저장소 변수 PREVIEW_NOINDEX 를 0 으로 둔다.
+          SITE_NOINDEX: ${{ vars.PREVIEW_NOINDEX || '1' }}
+
+      - name: 게시본 용량 검사(800MB 를 넘으면 실패)
+        working-directory: source
+        run: node scripts/check-out-size.mjs
+        env:
+          OUT_SIZE_LIMIT_MB: "800"
+
+      - name: 게시본 올리기
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: source/out
+          # v5 는 점(.)으로 시작하는 파일을 기본으로 빼므로 .nojekyll 을 넣는다.
+          include-hidden-files: true
+          # 공개 저장소의 실행 결과물은 누구나 받을 수 있으므로 하루만 둔다(게시본은 어차피 사이트에 공개된다).
+          retention-days: 1
+
+  deploy:
+    name: 게시
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages 게시
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
