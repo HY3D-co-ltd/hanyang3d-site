@@ -24,6 +24,12 @@ on:
     branches: [main]
     paths: [source-ref.txt, .github/workflows/deploy.yml]
   workflow_dispatch:
+    inputs:
+      full_check:
+        # 2026-12-05 추가: 새벽 점검과 같은 전체 쪽 사진 하한 검사를 손으로 돌릴 때 켠다(약 10분 더 걸림).
+        description: "전체 쪽 사진 하한 검사(새벽 점검과 같음)"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 18 * * *" # 한국 시간 새벽 3시 17분, 현재 게시 버전 전체 점검
 
@@ -38,7 +44,7 @@ jobs:
   build:
     name: 빌드
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'schedule' && 120 || 20 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full_check) && 120 || 20 }}
     permissions:
       contents: read
     steps:
@@ -120,7 +126,7 @@ jobs:
       - name: 화면 크기별 사진 선명도 검사
         working-directory: source
         env:
-          CHECK_SCOPE: ${{ github.event_name == 'schedule' && '--all' || '--published-posts' }}
+          CHECK_SCOPE: ${{ (github.event_name == 'schedule' || inputs.full_check) && '--all' || '--published-posts' }}
         run: node scripts/check-image-floor.mjs "$CHECK_SCOPE"
 
       - name: 게시본 올리기
