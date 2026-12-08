@@ -75,6 +75,21 @@ jobs:
           repositories: hanyang3d-source
           permission-contents: read
 
+      # 2026-12-08 독립 보안 점검 2번: 40자리 형식만 보던 것을 '원본 main 이력에 있는 기록인지'까지 확인한다.
+      # 원본 main 이 아닌 갈래의 기록 번호가 source-ref.txt 에 적혀도 게시하지 않는다.
+      - name: 원본 main 에 있는 기록인지 확인
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ steps.ref.outputs.sha }}
+        run: |
+          set -euo pipefail
+          status="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/HY3D-co-ltd/hanyang3d-source/compare/${SHA}...main" | jq -r .status)"
+          case "$status" in
+            identical|ahead) echo "원본 main 에 포함된 기록입니다: $SHA ($status)" ;;
+            *) echo "source-ref.txt 의 기록($SHA)이 원본 main 이력에 없습니다(비교 결과: $status). 게시하지 않습니다." >&2; exit 1 ;;
+          esac
+
       - name: 원본 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
