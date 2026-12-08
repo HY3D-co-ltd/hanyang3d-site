@@ -144,6 +144,17 @@ jobs:
           CHECK_SCOPE: ${{ (github.event_name == 'schedule' || inputs.full_check) && '--all' || '--published-posts' }}
         run: node scripts/check-image-floor.mjs "$CHECK_SCOPE"
 
+      # 2026-12-08 게시물 식별 표준: 옛 주소 넘김(바꾼 글 주소 · 옛 10page 번호 주소 · 변형 주소)과
+      # 식별 합격 조건(블로그 옛 사진 126개 · 사진 폴더 · 장식/내용 사진 설명 · 한영 짝)을 게시 전에 확인한다.
+      # 원본이 이 검사를 넣기 전 기록이면 건너뛴다.
+      - name: 옛 주소 넘김과 게시물 식별 검사
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f scripts/check-post-identity.mjs ]; then node scripts/check-post-identity.mjs; else echo "원본에 식별 검사가 없어 건너뜀"; fi
+          if [ -f scripts/check-redirects.mjs ]; then node scripts/check-redirects.mjs; else echo "원본에 넘김 검사가 없어 건너뜀"; fi
+
       - name: 게시본 올리기
         if: github.event_name != 'schedule'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
