@@ -75,6 +75,19 @@ jobs:
           repositories: hanyang3d-source
           permission-contents: read
 
+      # 2026-12-10 원본의 옛 사진을 보호하기 위해 원본을 받기 전에 비공개 여부를 확인한다.
+      - name: 원본 비공개 확인
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          metadata="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/HY3D-co-ltd/hanyang3d-source)"
+          if ! jq -es 'length == 1 and .[0].private == true' <<< "$metadata" > /dev/null; then
+            echo "원본 저장소가 공개로 바뀌었습니다. 게시하지 않습니다 — 조직 관리자가 저장소 Settings 의 공개 범위를 확인하세요" >&2
+            exit 1
+          fi
+
       # 2026-12-08 독립 보안 점검 2번: 40자리 형식만 보던 것을 '원본 main 이력에 있는 기록인지'까지 확인한다.
       # 원본 main 이 아닌 갈래의 기록 번호가 source-ref.txt 에 적혀도 게시하지 않는다.
       - name: 원본 main 에 있는 기록인지 확인
@@ -154,6 +167,13 @@ jobs:
           set -euo pipefail
           if [ -f scripts/check-post-identity.mjs ]; then node scripts/check-post-identity.mjs; else echo "원본에 식별 검사가 없어 건너뜀"; fi
           if [ -f scripts/check-redirects.mjs ]; then node scripts/check-redirects.mjs; else echo "원본에 넘김 검사가 없어 건너뜀"; fi
+
+      # 2026-12-10 내부 문서가 섞인 결과물은 올리기 전에 차단한다. 검사 도입 전의 원본 기록도 빌드할 수 있게 한다.
+      - name: 게시본 내부 문서 검사
+        working-directory: source
+        run: |
+          set -euo pipefail
+          if [ -f scripts/check-internal-docs.mjs ]; then node scripts/check-internal-docs.mjs; else echo "원본에 내부 문서 검사가 없어 건너뜀"; fi
 
       - name: 게시본 올리기
         if: github.event_name != 'schedule'
