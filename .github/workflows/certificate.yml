@@ -17,7 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [hanyang3d.kr, www.hanyang3d.kr, hanyang3d-admin-preview.hy3d.kr]
+        # 2026-12-12 고침(W22 관리 주소 이전 준비): 관리 페이지를 admin.hanyang3d.kr 로 옮기면 옛 관리 주소는 GitHub Pages 가
+        # 더 이상 받지 않아 점검이 실패한다. 새 관리 주소가 HTTPS 로 열린 뒤에 올린다(올리면 이 파일 변경으로 바로 한 번 돈다).
+        host: [hanyang3d.kr, www.hanyang3d.kr, admin.hanyang3d.kr]
     steps:
       - name: 주소와 발급 기관 검증 후 잔여 10일 확인
         env:
