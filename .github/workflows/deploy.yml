@@ -151,7 +151,17 @@ jobs:
           curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:4319/sitemap.xml > /dev/null
           node scripts/verify-seo.mjs http://127.0.0.1:4319
 
+      # 2026-12-12 W29: 성공 게시 버전의 사진과 내용이 같을 때 빠른 복원을 적용한다.
+      - name: 성공 게시 버전과 사진 비교
+        id: restore-photos
+        if: github.event_name != 'schedule' && !inputs.full_check
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: node shell/scripts/check-restore-images.mjs source
+
       - name: 화면 크기별 사진 선명도 검사
+        if: steps.restore-photos.outcome != 'success' || steps.restore-photos.outputs.skip != 'true'
         working-directory: source
         env:
           CHECK_SCOPE: ${{ (github.event_name == 'schedule' || inputs.full_check) && '--all' || '--published-posts' }}
