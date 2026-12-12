@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [hanyang3d.kr, www.hanyang3d.kr, hanyang3d-preview.hy3d.kr, hanyang3d-admin-preview.hy3d.kr]
+        host: [hanyang3d.kr, www.hanyang3d.kr, hanyang3d-admin-preview.hy3d.kr]
     steps:
       - name: 주소와 발급 기관 검증 후 잔여 10일 확인
         env:
